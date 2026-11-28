@@ -18,7 +18,16 @@ while pgrep -f "queue_experiments.sh" > /dev/null 2>&1 \
 done
 echo "training queue drained"
 
-BEST=$($PY - <<'PYEOF'
+# BEST=<checkpoint> pins the model every step below analyses. Set it when re-running on
+# other hardware: the top runs sit within run-to-run noise of each other, so the
+# highest-scoring one can change between machines (on Kaggle a Tversky-loss run edged
+# out the Mac's stride-8 pick by 0.0007), and a comparison of the two machines'
+# analyses would then also compare two different models.
+if [ -n "${BEST:-}" ]; then
+  [ -f "$BEST" ] || { echo "BEST=$BEST: no such checkpoint; stopping."; exit 1; }
+  echo "best checkpoint: $BEST (pinned by BEST)"
+else
+  BEST=$($PY - <<'PYEOF'
 import csv, pathlib
 try:
     rows = [r for r in csv.DictReader(open("results/runs.csv")) if r.get("miou")]
@@ -32,8 +41,9 @@ rows = [r for r in rows if r.get("data") == "level1_official"
 print(max(rows, key=lambda r: float(r["miou"]))["checkpoint"] if rows else "")
 PYEOF
 )
-if [ -z "$BEST" ]; then echo "No checkpoint found; stopping."; exit 1; fi
-echo "best checkpoint: $BEST"
+  if [ -z "$BEST" ]; then echo "No checkpoint found; stopping."; exit 1; fi
+  echo "best checkpoint: $BEST"
+fi
 
 echo "==> calibration"
 $PY -m evaluation.calibration --checkpoint "$BEST" || echo "  (failed)"

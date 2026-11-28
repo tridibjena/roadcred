@@ -10,15 +10,17 @@
 # Every Kaggle session is a fresh container, so each one starts with the clone and
 # `setup`, then runs one stage:
 #
-#   !git clone --branch kaggle-run-1 https://github.com/tridibjena/roadcred.git
+#   !git clone --branch kaggle-run-2 https://github.com/tridibjena/roadcred.git
 #   %cd roadcred
 #   !bash scripts/kaggle_stage.sh setup
 #   !bash scripts/kaggle_stage.sh train1
 #
 # IDD  is the IDD Lite archive or extracted folder; searched for under /kaggle/input if
 #      omitted. Upload it as a private dataset and attach it to every session.
-# PREV is the previous stage's notebook output, attached as input. Its results/ and
-#      checkpoints/ are restored first. Omit it when that stage ran in this session.
+# PREV is the previous stage's notebook output, attached as input. Its results/ replace
+#      the clone's and its checkpoints/ are restored first. Omit it when that stage ran
+#      in this session. Attach only the latest stage's output: each one carries all of
+#      the earlier stages' results.
 #
 # Each stage is sized to finish well inside one free session (12 h; some sources say 9).
 # Training suites are spread across every visible GPU, one process per GPU, and no two
@@ -26,7 +28,8 @@
 # do share, is locked by modeling/tracking.py.
 #
 # Environment: WORKERS sets dataloader workers per process (default 0, the recipe of
-# every reported run); PY sets the interpreter (default python).
+# every reported run); PY sets the interpreter (default python); BEST pins the checkpoint
+# `analyse` studies (default: the best validation mIoU on IDD's split; see finalize.sh).
 set -euo pipefail
 
 PY=${PY:-python}
@@ -63,6 +66,10 @@ restore() {
   log=$(find "$prev" -maxdepth 6 -type f -path '*/results/runs.csv' -print -quit)
   [ -n "$log" ] || { echo "no results/runs.csv beneath $prev" >&2; exit 1; }
   src=$(dirname "$(dirname "$log")")
+  # PREV's results replace this copy's outright. Copying over them would keep every file
+  # PREV lacks -- in a fresh clone, the Mac's committed results -- and finalize.sh carries
+  # on past a failed step, so a stale Mac file would reach RESULTS.md unnoticed.
+  rm -f results/*.csv results/*.json results/RESULTS.md results/figures/*.png
   for dir in results checkpoints runs; do
     if [ -d "$src/$dir" ]; then mkdir -p "$dir"; cp -r "$src/$dir/." "$dir/"; fi
   done
